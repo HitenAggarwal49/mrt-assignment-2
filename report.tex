@@ -1,0 +1,59 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{microtype}
+\setlist{itemsep=0.6em, topsep=0.4em}
+
+\title{MRT Assignment 2 (ROS 2)}
+\author{Hiten Aggarwal, 26B3940}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Introduction}
+
+The purpose of this assignment was to be an introductory guide to ROS 2, and to teach us how to think structurally about complex robotics goals by breaking them into smaller tasks as per our needs. An equally important part of the assignment was to make us familiar with reading large documentation. We learnt various important ROS 2 concepts like nodes, topics, services, actions and launch files, and through its structure, we were forced to learn more about using Linux to its full capabilities.
+
+\section*{Errors and Issues}
+
+These are the problems I ran into, along with how I found their solutions.
+
+\begin{enumerate}
+\item \textbf{Odom topic ``not published'' and ``message type invalid''.}
+While checking the \texttt{/rover/odom} topic, I got an error stating \texttt{[/rover/odom] does not appear to be published yet}, and then that the message type \texttt{mars\_msgs/msg/RoverOdometry} is invalid. I tried rebuilding the workspace and found out that the error was caused because the terminal was not sourced with \texttt{source install/setup.zsh}.
+
+\item \textbf{Changing a parameter did not work.}
+After \texttt{ros2 param set} on \texttt{speed\_limit}, the odom node still used the old value (1.5, calculated from my roll number). I looked through the odom node carefully and found out that I read the parameter only once, in \texttt{\_\_init\_\_}. I moved the read into the function that publishes odometry, so that it is able to update its value while the node is running.
+
+\item \textbf{A node started late did not get the health state.}
+\texttt{health\_node} publishes only when the state changes, so with the default QoS a node that started later (the monitor, or the drive node) never received the current state. The fix was to use the same QoS on the publisher and the subscribers: depth 1, reliability \texttt{RELIABLE}, durability \texttt{TRANSIENT\_LOCAL}. In the late start experiment the monitor then printed the state straight away. With a default publisher and a transient local subscriber, the two did not connect at all (incompatible durability), and with both on default the monitor printed nothing until the next change.
+
+\item \textbf{The square test ended 0.05 m off for no good reason.}
+In \texttt{square\_test} the first version turned one step too late, so the 20 Hz result was off by 0.05 m even with perfect corners. The cause was floating point: adding 0.05 eighty times gives 3.999999999999994, not 4.0, so \texttt{t // 4.0} still gave zero. I had to add a tiny number (a tolerance of \texttt{1e-9}) to \texttt{t} so that it flips to the correct side.
+
+\item \textbf{Mission runs did not start at the origin.}
+This was because my \texttt{drive\_node} always starts in AUTO mode and keeps driving randomly until it gets a command. So by the time the mission starts, the rover has already driven some distance.
+
+\item \textbf{Both rovers shared topics.}
+In \texttt{rqt\_graph}, \texttt{/r1} and \texttt{/r2} had separate nodes, but both used the same topics: \texttt{/rover/power}, \texttt{/rover/health}, \texttt{/cmd\_vel}, etc. This happened because whenever a name starts with \texttt{/}, it is an absolute address and it ignores the namespace it is running under. It started working after removing the leading slash from every topic, service and action name. The YAML files also needed \texttt{/**/} before each node name so that the parameters still reach the namespaced nodes.
+\end{enumerate}
+
+\section*{How a Service Works}
+
+A service basically acts like a question and answer between two nodes. One node (the client) sends one request and waits. The other node (the server) runs a function on that request and sends back a response.
+
+In my rover, \texttt{mission\_client} is the client and \texttt{drive\_node} is the server of \texttt{/rover/set\_mode}: the client sends a request with \texttt{mode} set to MISSION, and \texttt{drive\_node} replies with \texttt{accepted} and a \texttt{reason}. If the health is CRITICAL or OVERHEAT, it refuses with the health state as the reason and the client stops; otherwise it switches to MISSION and stops publishing on \texttt{/cmd\_vel} so the navigator can drive.
+
+A service is different from a topic. A topic is like a river which flows in just one direction. It can break into multiple streams (multiple nodes can listen), but its direction never changes, so you do not get a reply back. A service only runs when someone asks, and the asker always gets an answer, so it suits a short command like changing a mode (as it was used in this assignment). An action, on the other hand, is like a longer mission that has to be achieved, and it sends feedback while it runs.
+
+\section*{Comments on the Assignment}
+
+I really enjoyed the assignment. It felt like I learnt a lot from it and I had a good time doing it. However, this assignment was much longer than expected. This was not just due to the number of tasks but also their complexity, because I had never done anything similar to ROS 2 before this. Overall, it was a great learning experience.
+
+In the recorded bag, the rover drove in AUTO for about 32 s, and the mission then took about 44 s and used about 15.6\% of the battery, ending 0.30 m from the shelter.
+
+\end{document}
